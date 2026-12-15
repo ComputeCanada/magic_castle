@@ -1342,23 +1342,6 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="6.1 Cloudflare">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#612-cloudflare-api-token" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        6.1.2 Cloudflare API Token
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
 </li>
         
           <li class="md-nav__item">
@@ -3159,23 +3142,6 @@
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="6.1 Cloudflare">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#612-cloudflare-api-token" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        6.1.2 Cloudflare API Token
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
 </li>
         
           <li class="md-nav__item">
@@ -4788,28 +4754,12 @@ Refer to the subsection <a href="#63-unsupported-providers">6.3</a> for more det
 <ol>
 <li>Uncomment the <code>dns</code> module for Cloudflare in your <code>main.tf</code>.</li>
 <li>Uncomment the <code>output "hostnames"</code> block.</li>
-<li>Download and install the Cloudflare Terraform module: <code>terraform init</code>.</li>
-<li>Export the environment variables <code>CLOUDFLARE_EMAIL</code> and <code>CLOUDFLARE_API_KEY</code>, where <code>CLOUDFLARE_EMAIL</code> is your Cloudflare account email address and <code>CLOUDFLARE_API_KEY</code> is your account Global API Key available in your <a href="https://dash.cloudflare.com/profile/api-tokens">Cloudflare profile</a>.</li>
+<li>Run <code>terraform init</code> to install the Cloudflare provider.</li>
+<li><a href="https://dash.cloudflare.com/profile/api-tokens">Create a Cloudflare API token</a> with <strong>Zone → DNS → Edit</strong> permission for your zone.</li>
+<li>Export the token as <code>CLOUDFLARE_API_TOKEN</code>.</li>
 </ol>
-<h4 id="612-cloudflare-api-token">6.1.2 Cloudflare API Token</h4>
-<p>If you prefer using an API token instead of the global API key, you will need to configure a token with the following permissions using the <a href="https://dash.cloudflare.com/profile/api-tokens">Cloudflare API Token interface</a>.</p>
-<table>
-<thead>
-<tr>
-<th style="text-align: left;">Section</th>
-<th style="text-align: left;">Subsection</th>
-<th style="text-align: left;">Permission</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td style="text-align: left;">Zone</td>
-<td style="text-align: left;">DNS</td>
-<td style="text-align: left;">Edit</td>
-</tr>
-</tbody>
-</table>
-<p>Instead of step 5, export only <code>CLOUDFLARE_API_TOKEN</code>, <code>CLOUDFLARE_ZONE_API_TOKEN</code>, and <code>CLOUDFLARE_DNS_API_TOKEN</code> equal to the API token generated previously.</p>
+<div class="highlight"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">CLOUDFLARE_API_TOKEN</span><span class="o">=</span><span class="s2">"&lt;your-api-token&gt;"</span>
+</code></pre></div>
 <h3 id="62-google-cloud">6.2 Google Cloud</h3>
 <p><strong>requirement</strong>: Install the <a href="https://cloud.google.com/sdk/docs/downloads-interactive">Google Cloud SDK</a></p>
 <ol>
