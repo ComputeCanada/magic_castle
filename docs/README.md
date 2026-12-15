@@ -1344,18 +1344,13 @@ Refer to the subsection [6.3](#63-unsupported-providers) for more details.
 
 1. Uncomment the `dns` module for Cloudflare in your `main.tf`.
 2. Uncomment the `output "hostnames"` block.
-3. Download and install the Cloudflare Terraform module: `terraform init`.
-4. Export the environment variables `CLOUDFLARE_EMAIL` and `CLOUDFLARE_API_KEY`, where `CLOUDFLARE_EMAIL` is your Cloudflare account email address and `CLOUDFLARE_API_KEY` is your account Global API Key available in your [Cloudflare profile](https://dash.cloudflare.com/profile/api-tokens).
+3. Run `terraform init` to install the Cloudflare provider.
+4. [Create a Cloudflare API token](https://dash.cloudflare.com/profile/api-tokens) with **Zone → DNS → Edit** permission for your zone.
+5. Export the token as `CLOUDFLARE_API_TOKEN`.
 
-#### 6.1.2 Cloudflare API Token
-
-If you prefer using an API token instead of the global API key, you will need to configure a token with the following permissions using the [Cloudflare API Token interface](https://dash.cloudflare.com/profile/api-tokens).
-
-| Section | Subsection | Permission|
-| :------ |:---------- | :-------- |
-| Zone    | DNS        | Edit      |
-
-Instead of step 5, export only `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ZONE_API_TOKEN`, and `CLOUDFLARE_DNS_API_TOKEN` equal to the API token generated previously.
+   ```bash
+   export CLOUDFLARE_API_TOKEN="<your-api-token>"
+   ```
 
 ### 6.2 Google Cloud
 
