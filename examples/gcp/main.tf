@@ -4,6 +4,7 @@ terraform {
 
 variable "pool" {
   description = "Slurm pool of compute nodes"
+  type        = list(string)
   default     = []
 }
 
