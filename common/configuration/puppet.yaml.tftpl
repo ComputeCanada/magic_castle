@@ -85,11 +85,18 @@ runcmd:
     fi
 %{ if cloud_provider != "incus" ~}
   # Kernel configuration
+  - systemctl is-enabled kdump && systemctl disable kdump
   - |
-    if ! test -f /etc/magic-castle-release || ! dnf needs-restarting -r; then
-      test -f /usr/lib/systemd/system/kdump.service && systemctl disable kdump
-      grubby --update-kernel=ALL --args="rd.driver.blacklist=nouveau modprobe.blacklist=nouveau nouveau.modeset=0 crashkernel=0M initcall_blacklist=algif_aead_init"
+    if test -f /etc/kdump.conf; then
+      sed -i -E '/^[[:space:]]*#?[[:space:]]*auto_reset_crashkernel[[:space:]]+/d' /etc/kdump.conf
+      echo 'auto_reset_crashkernel no' >> /etc/kdump.conf
+    fi
+  - |
+    kernel_args="rd.driver.blacklist=nouveau modprobe.blacklist=nouveau nouveau.modeset=0 crashkernel=0M initcall_blacklist=algif_aead_init"
+    if ! grubby --info=$(grubby --default-kernel) | grep -q "$kernel_args"; then
+      grubby --update-kernel=ALL --args="$kernel_args"
       grub2-mkconfig -o /boot/grub2/grub.cfg
+      touch /run/need-reboot
     fi
 %{ endif ~}
 %{ if contains(tags, "puppet") ~}
@@ -157,10 +164,14 @@ runcmd:
 # Bootstrap services that are essential to the puppet repo
   - (cd /etc/puppetlabs/code/environments/production; test -e bootstrap.sh && ./bootstrap.sh)
 %{ endif ~}
-  # If the current image has already been configured with Magic Castle Puppet environment,
-  # we can start puppet and skip reboot, reducing the delay for bringing the node up.
-  - dnf needs-restarting -r && test -f /etc/magic-castle-release && systemctl start puppet || true
+  # Check after all package installations whether a reboot is required.
+  - dnf needs-restarting -r || touch /run/need-reboot
   - test -f /run/cloud-init-failed && echo 'WARNING - some steps cloud-init runcmd failed, listed in /run/cloud-init-failed. Manual fixing and rebooting required. ' | tee /etc/motd || true
+  # Start Puppet immediately when no reboot is pending.
+  - |
+    if test ! -f /run/need-reboot && test ! -f /run/cloud-init-failed; then
+      systemctl start puppet
+    fi
 
 write_files:
   - content: |
@@ -252,7 +263,7 @@ output: { all: "| tee -a /var/log/cloud-init-output.log" }
 power_state:
   delay: now
   mode: reboot
-  condition: "test ! -f /run/cloud-init-failed && (! dnf needs-restarting -r || test ! -f /etc/magic-castle-release)"
+  condition: "test ! -f /run/cloud-init-failed && test -f /run/need-reboot"
 
 # Configure owner of /var/log/cloud-init.log
 syslog_fix_perms: root:systemd-journal
