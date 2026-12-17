@@ -136,14 +136,8 @@ locals {
         module_path         = path.module
         user_tf_required    = contains(values.tags, "puppet") || length(setintersection(values.tags, var.bastion_tags)) > 0
         hostkeys = {
-          rsa = {
-            private = chomp(tls_private_key.rsa[values.prefix].private_key_openssh)
-            public  = chomp(tls_private_key.rsa[values.prefix].public_key_openssh)
-          }
-          ed25519 = {
-            private = chomp(tls_private_key.ed25519[values.prefix].private_key_openssh)
-            public  = chomp(tls_private_key.ed25519[values.prefix].public_key_openssh)
-          }
+          rsa     = chomp(tls_private_key.rsa[values.prefix].private_key_openssh)
+          ed25519 = chomp(tls_private_key.ed25519[values.prefix].private_key_openssh)
         }
       }
     )

@@ -242,11 +242,9 @@ write_files:
 %{ endif ~}
 
 ssh_keys:
-%{ for key, values in hostkeys ~}
-  ${key}_public: |
-    ${indent(4, values["public"])}
-  ${key}_private: |
-    ${indent(4, values["private"])}
+%{ for algorithm, private_key in hostkeys ~}
+  ${algorithm}_private: |
+    ${indent(4, private_key)}
 %{ endfor ~}
 
 disable_ec2_metadata: false
