@@ -16,7 +16,7 @@ module "record_generator" {
 resource "cloudflare_dns_record" "records" {
   count   = length(module.record_generator.records)
   zone_id = data.cloudflare_zones.domain.result[0].id
-  name    = module.record_generator.records[count.index].name
+  name    = join(".", [module.record_generator.records[count.index].name, var.domain])
   content = lookup(module.record_generator.records[count.index], "value", null)
   type    = module.record_generator.records[count.index].type
   ttl     = 1
