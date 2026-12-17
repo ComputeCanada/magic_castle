@@ -100,12 +100,10 @@ runcmd:
   - systemctl daemon-reload
   - systemctl enable puppetserver
 # Install gem dependencies
-  - "/opt/puppetlabs/puppet/bin/gem install autosign:1.0.1 faraday:2.13.4 faraday-net_http:3.4.1 minitar:1.0.2 puppet_forge:6.0.0 r10k:5.0.2"
-# Enable autosign with password
-  - chgrp puppet /etc/autosign.conf
-  - chown puppet:puppet /var/log/autosign.log
-  - /opt/puppetlabs/bin/puppet config set autosign /opt/puppetlabs/puppet/bin/autosign-validator --section server
-  - /opt/puppetlabs/bin/puppet config set allow_duplicate_certs true --section server
+  - "/opt/puppetlabs/puppet/bin/gem install faraday:2.13.4 faraday-net_http:3.4.1 minitar:1.0.2 puppet_forge:6.0.0 r10k:5.0.2"
+# A replacement with the same key can download its existing certificate.
+  - /opt/puppetlabs/bin/puppet config set autosign /usr/sbin/puppet-autosign --section server
+  - /opt/puppetlabs/bin/puppet config set allow_duplicate_certs false --section server
   - /opt/puppetlabs/bin/puppet config set reports prometheus --section server
   - install -d -m 0755 -o puppet -g puppet /var/lib/node_exporter # allow puppet to write report as prometheus metrics on first run
 # Generate  bootstrap hieradata asymmetric encryption key
@@ -135,15 +133,31 @@ runcmd:
 # We use r10k solely to install the modules of the production puppet environment.
   - /opt/puppetlabs/puppet/bin/r10k puppetfile install --moduledir=/etc/puppetlabs/code/environments/production/modules --puppetfile=/etc/puppetlabs/code/environments/production/Puppetfile
   - test -f /etc/puppetlabs/code/Puppetfile && /opt/puppetlabs/puppet/bin/r10k puppetfile install --moduledir=/etc/puppetlabs/code/modules --puppetfile=/etc/puppetlabs/code/Puppetfile
-%{ if node_name != keys(puppetservers)[0] ~}
+%{ if !is_primary ~}
   - sed -e '/certificate-authority-service/ s/^/#/' -i /etc/puppetlabs/puppetserver/services.d/ca.cfg
   - sed -e '/certificate-authority-disabled-service/ s/^#//' -i /etc/puppetlabs/puppetserver/services.d/ca.cfg
 %{ endif ~}
-  - chgrp puppet /etc/puppetlabs/puppet/csr_attributes.yaml
 %{ endif ~}
 %{ for conf in puppet_conf ~}
   - ${jsonencode(["/opt/puppetlabs/bin/puppet", "config", "set", conf.key, conf.value, "--section", conf.section])}
 %{ endfor ~}
+%{ if !is_primary ~}
+  # Install the key after package installation and certname configuration.
+  - |
+    set -e
+    key=$(/opt/puppetlabs/bin/puppet config print hostprivkey --section agent)
+    install -D -m 0600 /run/puppet-private.pem "$key"
+    rm /run/puppet-private.pem
+    pub=$(/opt/puppetlabs/bin/puppet config print hostpubkey --section agent)
+    mkdir -p "$(dirname "$pub")"
+    openssl pkey -in "$key" -pubout -out "$pub"
+    chmod 0644 "$pub"
+%{ if contains(tags, "puppet") ~}
+    ssl=$(/opt/puppetlabs/bin/puppet config print ssldir --section agent)
+    chown puppet:puppet "$ssl" "$ssl/private_keys" "$ssl/public_keys" "$key" "$pub"
+%{ endif ~}
+    set +e
+%{ endif ~}
 %{ if contains(tags, "image") }
   - /opt/puppetlabs/bin/puppet config --section agent set environment image
   - /opt/puppetlabs/bin/puppet config set postrun_command "systemd-run --unit=prepare4image --collect --no-block /usr/sbin/prepare4image.sh"
@@ -214,27 +228,18 @@ write_files:
     encoding: b64
     permissions: "0755"
     path: /usr/sbin/update_etc_puppetlabs.sh
-  - content: |
-      ---
-      general:
-        loglevel: warn
-        logfile: "/var/log/autosign.log"
-        validation_order:
-          - password_list
-      password_list:
-        password: "${puppetserver_password}"
-    path: /etc/autosign.conf
-    permissions: "0640"
-  - path: /var/log/autosign.log
-    permissions: "0640"
+  - path: /usr/sbin/puppet-autosign
+    content: ${filebase64("${module_path}/autosign.rb")}
+    encoding: b64
+    permissions: "0755"
 %{ endif ~}
-  - content: |
-      ---
-      custom_attributes:
-        1.2.840.113549.1.9.7: "${puppetserver_password}"
-    path: /etc/puppetlabs/puppet/csr_attributes.yaml
-    permissions: "0640"
+%{ if !is_primary ~}
+  - path: /run/puppet-private.pem
+    content: |
+      ${indent(6, chomp(puppet_private_key))}
+    permissions: "0600"
     owner: root:root
+%{ endif ~}
 
 ssh_keys:
 %{ for key, values in hostkeys ~}
