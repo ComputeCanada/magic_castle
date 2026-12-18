@@ -1798,37 +1798,51 @@ This requires adding an instance with the tags `["public", "dtn"]`. It will use 
 requires registering for service credentials. For more details, refer to the [`profile::globus` documentation](https://github.com/ComputeCanada/puppet-magic_castle#profileglobus).
 
 
-### 10.8 Recovering from puppet rebuild
+### 10.8 Puppet identity and recovery
 
-The modifications of some of the parameters in the `main.tf` file can trigger the
-rebuild of the `puppet` instance. This instance hosts the Puppet Server on which
-depends the Puppet agent of the other instances. When `puppet` is rebuilt, the other
-Puppet agents cease to recognize Puppet Server identity since the Puppet Server
-identity and certificates have been regenerated.
+The primary Puppet server generates its own host key and certificate and
+shares them with its local agent. Terraform creates a Puppet RSA key pair
+for every other hostname, including secondary Puppet servers and inactive
+pool nodes. On each of these hosts, cloud-init installs the private key
+and derives the public key locally with OpenSSL.
+Protect Terraform state and cloud-init user data as credentials. The Puppet
+server checks each signed request against the public key for its certname in
+`/etc/puppetlabs/data/terraform_data.yaml`.
 
-To fix the Puppet agents, you will need to apply the following commands on each
-instance other than `puppet` once `puppet` is rebuilt:
-```
-sudo systemctl stop puppet
-sudo rm -rf /etc/puppetlabs/puppet/ssl/
-sudo systemctl start puppet
+Replacing a VM with a Terraform-managed key while keeping its inventory entry
+and Terraform state preserves its key. The agent can download its existing
+valid certificate. Removing an
+inventory entry does not revoke a certificate. When retiring a host or rotating
+a key, revoke and clean the old certificate on the CA with
+`sudo /opt/puppetlabs/bin/puppetserver ca clean --certname NAME` before
+enrolling the replacement.
+
+**Existing clusters** retain the bootstrap configuration from their first boot.
+Updating Terraform alone does not install the new policy or replace existing
+agent keys. Plan a coordinated migration or rebuild. After changing the CA
+policy, clean the old certificate for each legacy agent before replacing it
+with a VM provisioned with the corresponding Terraform key.
+
+**If the Puppet CA is rebuilt**, verify the new CA fingerprint through a
+trusted channel. On each Terraform-provisioned agent outside the Puppet server,
+remove the cached CA certificate, revocation list, old agent certificate and
+any pending certificate request. The agent reuses its key pair to request a
+certificate from the new CA.
+
+```sh
+sudo sh -e <<'EOF'
+systemctl stop puppet
+for setting in localcacert hostcrl hostcert hostcsr; do
+  path=$(/opt/puppetlabs/bin/puppet config print "$setting" --section agent)
+  rm -f -- "$path"
+done
+systemctl start puppet
+EOF
 ```
 
-Then, on `puppet`, you will need to sign the new certificate requests made by the
-instances. First, you can list the requests:
-```
-sudo /opt/puppetlabs/bin/puppetserver ca list
-```
-
-Then, if every instance is listed, you can sign all requests:
-```
-sudo /opt/puppetlabs/bin/puppetserver ca sign --all
-```
-
-If you prefer, you can sign individual request by specifying their name:
-```
-sudo /opt/puppetlabs/bin/puppetserver ca sign --certname NAME[,NAME]
-```
+If a request remains pending, check that the inventory has arrived and that
+the requested key matches the hostname. Avoid bulk signing pending requests,
+which bypasses the inventory check.
 
 ### 10.9 Dealing with banned ip addresses (fail2ban)
 

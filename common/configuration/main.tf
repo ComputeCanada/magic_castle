@@ -40,9 +40,11 @@ resource "tls_private_key" "ed25519" {
   algorithm = "ED25519"
 }
 
-resource "random_string" "puppet_passwd" {
-  length  = 32
-  special = false
+# Keep the identity when a pool VM is destroyed and later recreated.
+resource "tls_private_key" "puppet" {
+  for_each  = toset([for host in keys(var.inventory) : host if host != local.primary_puppetserver])
+  algorithm = "RSA"
+  rsa_bits  = 2048
 }
 
 resource "random_pet" "guest_passwd" {
@@ -52,22 +54,23 @@ resource "random_pet" "guest_passwd" {
 }
 
 locals {
-  puppet_passwd = random_string.puppet_passwd.result
-  guest_passwd  = var.guest_passwd != "" ? var.guest_passwd : try(random_pet.guest_passwd[0].id, "")
-  public_keys   = [for key in var.public_keys : trimspace(key)]
+  guest_passwd = var.guest_passwd != "" ? var.guest_passwd : try(random_pet.guest_passwd[0].id, "")
+  public_keys  = [for key in var.public_keys : trimspace(key)]
 
   all_tags = toset(flatten([for key, values in local.post_inventory : values.tags]))
   tag_ip = { for tag in local.all_tags :
     tag => [for key, values in local.post_inventory : values.local_ip if contains(values.tags, tag)]
   }
 
-  # add openssh public key to inventory
+  # Only public keys belong in the inventory uploaded to Puppet Server.
   final_inventory = { for host, values in local.post_inventory :
     host => merge(values, {
       hostkeys = {
         rsa     = chomp(tls_private_key.rsa[values.prefix].public_key_openssh)
         ed25519 = chomp(tls_private_key.ed25519[values.prefix].public_key_openssh)
       }
+      }, host == local.primary_puppetserver ? {} : {
+      puppet_public_key = tls_private_key.puppet[host].public_key_pem
     })
   }
 
@@ -95,9 +98,11 @@ locals {
   puppetservers = {
     for host, values in var.inventory : host => try(values.local_ip, "") if contains(values.tags, "puppet")
   }
+  # The CA creates its own host key and certificate, shared with its local agent.
+  primary_puppetserver = try(keys(local.puppetservers)[0], null)
   puppet_conf = concat(
-    length(local.puppetservers) > 0 ? [
-      { key = "server", value = keys(local.puppetservers)[0], section = "main" }
+    local.primary_puppetserver != null ? [
+      { key = "server", value = local.primary_puppetserver, section = "main" }
     ] : [],
     [
       { key = "waitforcert", value = "15s", section = "main" },
@@ -110,34 +115,29 @@ locals {
     for key, values in var.inventory : key =>
     templatefile("${path.module}/puppet.yaml.tftpl",
       {
-        cloud_provider        = var.cloud_provider
-        cloud_region          = var.cloud_region
-        tags                  = values.tags
-        bastion_tags          = var.bastion_tags
-        node_name             = key,
-        node_prefix           = values.prefix,
-        domain_name           = var.domain_name
-        puppetenv_git         = var.config_git_url,
-        puppetenv_rev         = var.config_version,
-        puppetservers         = local.puppetservers
-        puppetserver_password = local.puppet_passwd,
-        puppet_conf           = concat(local.puppet_conf, var.puppet_conf, [{ key = "certname", value = key, section = "main" }])
-        sudoer_username       = var.sudoer_username,
-        ssh_authorized_keys   = local.public_keys
-        tf_ssh_public_key     = chomp(tls_private_key.ssh.public_key_openssh)
-        terraform_facts       = local.terraform_facts
-        upgrade               = values.upgrade
-        module_path           = path.module
-        user_tf_required      = contains(values.tags, "puppet") || length(setintersection(values.tags, var.bastion_tags)) > 0
+        cloud_provider      = var.cloud_provider
+        cloud_region        = var.cloud_region
+        tags                = values.tags
+        bastion_tags        = var.bastion_tags
+        node_name           = key,
+        node_prefix         = values.prefix,
+        domain_name         = var.domain_name
+        puppetenv_git       = var.config_git_url,
+        puppetenv_rev       = var.config_version,
+        puppetservers       = local.puppetservers
+        is_primary          = key == local.primary_puppetserver
+        puppet_private_key  = key == local.primary_puppetserver ? null : tls_private_key.puppet[key].private_key_pem
+        puppet_conf         = concat(local.puppet_conf, var.puppet_conf, [{ key = "certname", value = key, section = "main" }])
+        sudoer_username     = var.sudoer_username,
+        ssh_authorized_keys = local.public_keys
+        tf_ssh_public_key   = chomp(tls_private_key.ssh.public_key_openssh)
+        terraform_facts     = local.terraform_facts
+        upgrade             = values.upgrade
+        module_path         = path.module
+        user_tf_required    = contains(values.tags, "puppet") || length(setintersection(values.tags, var.bastion_tags)) > 0
         hostkeys = {
-          rsa = {
-            private = chomp(tls_private_key.rsa[values.prefix].private_key_openssh)
-            public  = chomp(tls_private_key.rsa[values.prefix].public_key_openssh)
-          }
-          ed25519 = {
-            private = chomp(tls_private_key.ed25519[values.prefix].private_key_openssh)
-            public  = chomp(tls_private_key.ed25519[values.prefix].public_key_openssh)
-          }
+          rsa     = chomp(tls_private_key.rsa[values.prefix].private_key_openssh)
+          ed25519 = chomp(tls_private_key.ed25519[values.prefix].private_key_openssh)
         }
       }
     )
@@ -170,6 +170,7 @@ output "inventory" {
 }
 
 output "ssh_key" {
+  sensitive = true
   value = {
     public  = try("${chomp(tls_private_key.ssh.public_key_openssh)} tf@localhost", null)
     private = try(tls_private_key.ssh.private_key_pem, null)
